@@ -308,7 +308,7 @@
 
         static void SetEndpoint()
         {
-            _Endpoint = Inputty.GetString("Endpoint:", "http://s3.local.gd:8000/", false);
+            _Endpoint = Inputty.GetString("Endpoint:", "http://localhost:8000/", false);
         }
 
         static void SetAccessKey()
