@@ -324,6 +324,11 @@
         static void InitS3Client()
         {
             _S3Credentials = new Amazon.Runtime.BasicAWSCredentials(_AccessKey, _SecretKey);
+            Console.WriteLine("Using credentials AccessKey=" + _AccessKey + " SecretKey=" + _SecretKey);
+            Console.WriteLine("Using region: " + RegionEndpoint.USWest1.ToString());
+            Console.WriteLine("Using endpoint: " + _Endpoint);
+            Console.WriteLine("Using SSL: " + _Ssl.ToString());
+            Console.WriteLine("Using signature version: " + _SignatureVersion);
 
             _S3Config = new AmazonS3Config
             {
@@ -332,7 +337,7 @@
                 ForcePathStyle = _ForcePathStyle,
                 UseHttp = _Ssl,
                 SignatureVersion = _SignatureVersion,
-                SignatureMethod = SigningAlgorithm.HmacSHA1
+                SignatureMethod = SigningAlgorithm.HmacSHA256
             };
 
             if (_UseProxy && !String.IsNullOrEmpty(_ProxyHost))

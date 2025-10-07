@@ -11,6 +11,10 @@
     using S3ServerLibrary.S3Objects;
     using WatsonWebserver;
     using WatsonWebserver.Core;
+    using System.Security.Principal;
+    using Microsoft.Extensions.Configuration;
+    using Test.Server.SfsArchive.Models;
+    using Test.Server.SfsArchive.Services;
 
     static class Program
     {
@@ -24,10 +28,7 @@
         static S3Server _Server = null;
         static bool _ForcePathStyle = true;
         static string _Location = "us-west-1";
-
-        static string _AccessKey = "AKIAIOSFODNN7EXAMPLE";
-        static string _SecretKeyBase64 = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
-
+        static BucketService _bucketServices = new BucketService();
         static ObjectMetadata _ObjectMetadata = new ObjectMetadata("hello.txt", DateTime.Now, "etag", 13, new Owner("admin", "Administrator"));
         static Owner _Owner = new Owner("admin", "Administrator");
         static Grantee _Grantee = new Grantee("admin", "Administrator", null, "CanonicalUser", "admin@admin.com");
@@ -39,11 +40,52 @@
             Console.WriteLine("This program must be run as administrator");
             Console.WriteLine("");
 
-            _Settings.Webserver.Hostname = "*";
+            var config = new ConfigurationBuilder()
+                .SetBasePath(AppContext.BaseDirectory)
+                .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
+                .Build();
+            var configuration = config.Get<ConfigurationOptions>();
+
+            // Prefer wildcard binding for tests, but HttpListener requires elevated
+            // privileges to listen on '*' (or '0.0.0.0'). If we're not running as
+            // Administrator, fall back to 'localhost' so the server can start
+            // without requiring the user to elevate or register a URL ACL.
+            bool isAdmin = false;
+            try
+            {
+                // WindowsIdentity/WindowsPrincipal are Windows-only APIs; check platform first
+                if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
+                {
+                    var wi = WindowsIdentity.GetCurrent();
+                    var wp = new WindowsPrincipal(wi);
+                    isAdmin = wp.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+                else
+                {
+                    isAdmin = false;
+                }
+            }
+            catch
+            {
+                // If anything goes wrong detecting elevation, assume not admin.
+                isAdmin = false;
+            }
+
+            if (isAdmin)
+            {
+                _Settings.Webserver.Hostname = "*";
+            }
+            else
+            {
+                Console.WriteLine("Not running as Administrator — binding to 'localhost' to avoid HttpListener permission errors.\nTo bind to '*' run the program elevated or register a URL ACL (netsh http add urlacl ...).");
+                _Settings.Webserver.Hostname = "localhost";
+            }
+
             _Settings.Webserver.Port = 8000;
-            _Settings.Logging.HttpRequests = false;
-            _Settings.Logging.S3Requests = false;
+            _Settings.Logging.HttpRequests = true;
+            _Settings.Logging.S3Requests = true;
             _Settings.Logging.SignatureV4Validation = true;
+            _Settings.EnableSignatures = true;
             _Settings.Logger = Logger;
             _Settings.PreRequestHandler = PreRequestHandler;
             _Settings.DefaultRequestHandler = DefaultRequestHandler;
@@ -165,8 +207,10 @@
 
         private static async Task<ListAllMyBucketsResult> ListBuckets(S3Context ctx)
         {
-            Console.WriteLine("ListBuckets");
 
+            Console.WriteLine("ListBuckets");
+            var result1 = await _bucketServices.ListBuckets(ctx.Request.AccessKey, GetSecretKey(ctx));
+            Console.WriteLine(SerializationHelper.SerializeJson(result1, true));
             ListAllMyBucketsResult result = new ListAllMyBucketsResult();
             result.Owner = new Owner("admin", "Administrator");
 
@@ -209,7 +253,11 @@
 
         private static string GetSecretKey(S3Context ctx)
         {
-            return _SecretKeyBase64;
+            var headerValues = ctx.Request.AccessKey;
+            Console.WriteLine("AccessKey: " + headerValues);
+
+            // TODO: sau này bạn có thể tra appKey trong database, ở đây tạm trả cứng
+            return "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
         }
 
         #endregion

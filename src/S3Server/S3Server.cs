@@ -11,6 +11,7 @@
     using System.Net.NetworkInformation;
     using System.Globalization;
     using System.Collections.Generic;
+    using System.Collections.Specialized;
 
     /// <summary>
     /// S3 server.  
@@ -251,22 +252,28 @@
                             }
                             else if (s3ctx.Request.SignatureVersion == S3SignatureVersion.Version4)
                             {
-                                V4SignatureResult result = new V4SignatureResult(
-                                    DateTime.UtcNow.ToString(Constants.AmazonTimestampFormatCompact),
-                                    s3ctx.Http.Request.Method.ToString().ToUpper(),
-                                    s3ctx.Http.Request.Url.Full,
-                                    s3ctx.Request.AccessKey,
-                                    secretKey,
-                                    s3ctx.Request.Region,
-                                    "s3",
-                                    s3ctx.Http.Request.Headers,
-                                    s3ctx.Http.Request.DataAsBytes);
-                                 
-                                if (!result.Signature.Equals(s3ctx.Request.Signature))
+                                bool isValid = AwsV4Verifier.VerifySignature(s3ctx, secretKey, out string details);
+                                if (!isValid)
                                 {
-                                    _Settings.Logger?.Invoke(_Header + "invalid v4 signature '" + s3ctx.Request.Signature + "'");
+                                    _Settings.Logger?.Invoke(_Header + "invalid v4 signature: " + details);
                                     throw new S3Exception(new Error(ErrorCode.SignatureDoesNotMatch));
                                 }
+                                // V4SignatureResult result = new V4SignatureResult(
+                                //     amzDate,
+                                //     s3ctx.Http.Request.Method.ToString().ToUpper(),
+                                //     s3ctx.Http.Request.Url.Full,
+                                //     s3ctx.Request.AccessKey,
+                                //     secretKey,
+                                //     s3ctx.Request.Region,
+                                //     "s3",
+                                //     filteredHeaders,
+                                //     s3ctx.Http.Request.DataAsBytes);
+                                // Console.WriteLine("Computed signature123: " + result.Signature);
+                                // if (!result.Signature.Equals(s3ctx.Request.Signature))
+                                // {
+                                //     _Settings.Logger?.Invoke(_Header + "invalid v4 signature '" + s3ctx.Request.Signature + "'");
+                                //     throw new S3Exception(new Error(ErrorCode.SignatureDoesNotMatch));
+                                // }
                             }
                             else
                             {
@@ -376,7 +383,7 @@
                             if (Bucket.Read != null)
                             {
                                 listBucketResult = await Bucket.Read(s3ctx).ConfigureAwait(false);
-                                
+
                                 if (!String.IsNullOrEmpty(listBucketResult.BucketRegion))
                                     s3ctx.Response.Headers.Add("x-amz-bucket-region", listBucketResult.BucketRegion);
 
